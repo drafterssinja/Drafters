@@ -221,6 +221,32 @@ export default function AdminValoresFutbol() {
             <button type="button" disabled={ocupado} onClick={() => void hacerAhora('valores')} style={boton}>
               Actualizar valores ahora
             </button>
+            {/* 27/11 (Iñi): equipos con menos de 20 jugadores (al Racing le faltaban porteros y defensas). */}
+            <button
+              type="button"
+              disabled={ocupado}
+              onClick={async () => {
+                setOcupado(true);
+                setAviso('Completando plantillas incompletas con API-Football…');
+                try {
+                  const r = (await llamar('completar', { liga })) as { equipo: string; antes: number; anadidos: number; reactivados: number; error?: string }[];
+                  setAviso(
+                    r.length === 0
+                      ? 'Todas las plantillas tienen al menos 20 jugadores.'
+                      : r.map((x) => (x.error ? `${x.equipo}: error (${x.error})` : `${x.equipo}: tenía ${x.antes}, +${x.anadidos} nuevos${x.reactivados ? `, ${x.reactivados} recuperados` : ''}`)).join(' · ') +
+                          '. Ahora pulsa «Reparar jornadas» en Resultados fútbol para meterlos en la jornada abierta.'
+                  );
+                } catch (e) {
+                  setAviso((e as Error).message);
+                } finally {
+                  setOcupado(false);
+                  void cargar();
+                }
+              }}
+              style={boton}
+            >
+              Completar plantillas incompletas
+            </button>
             <button
               type="button"
               disabled={ocupado}

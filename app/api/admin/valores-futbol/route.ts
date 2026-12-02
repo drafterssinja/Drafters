@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { crearClienteAdmin } from '@/lib/server/supabaseAdmin';
-import { encolarValorFutbol, procesarColaValorFutbol } from '@/lib/server/valorFutbol';
+import { encolarValorFutbol, procesarColaValorFutbol, completarPlantillas } from '@/lib/server/valorFutbol';
 import { claveApif, pedirApif } from '@/lib/server/apiFootball';
 import { actualizarBajasFutbol } from '@/lib/server/bajasFutbol';
 
@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
     if (accion === 'procesar') return NextResponse.json(await procesarColaValorFutbol(admin, 10));
     // 05/11: lesionados, sancionados y dudas de las jornadas abiertas.
     if (accion === 'bajas') return NextResponse.json(await actualizarBajasFutbol(admin));
+    // 27/11: completar las plantillas incompletas (equipos con menos de 20 jugadores).
+    if (accion === 'completar' && liga) return NextResponse.json(await completarPlantillas(admin, liga));
     // 20/11: de dónde salen los puntos de cada liga (ESPN o API-Football).
     if (accion === 'fuente' && liga && (fuente === 'espn' || fuente === 'apif')) {
       const { data } = await admin.from('futbol_valor_estado').select('valor').eq('clave', 'config:fuente_puntos_futbol').maybeSingle();

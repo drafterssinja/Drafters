@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import * as S from '@/lib/mockupStyles';
 import MiEquipoJornada from '@/components/v2/MiEquipoJornada';
+import SelectorTemporada, { type Temporada } from '@/components/v2/TemporadasLiga';
 import MarcoV2, { Panel } from '@/components/v2/MarcoV2';
 import { useSesionV2 } from '@/components/v2/useSesionV2';
 import Cargando from '@/components/Cargando';
@@ -59,10 +60,22 @@ function fecha(iso: string | null, conHora = true): string {
 }
 const DEPORTE: Record<string, string> = { futbol: 'Fútbol', golf: 'Golf', tenis: 'Tenis' };
 
+function romanoDe(n: number): string {
+  const t: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let r = '';
+  for (const [v, l] of t) while (n >= v) { r += l; n -= v; }
+  return r;
+}
+
 function LigaPrivada() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const nueva = useSearchParams().get('nueva') === '1';
+  const sp = useSearchParams();
+  const nueva = sp.get('nueva') === '1';
+  // 02/12 (Iñi): temporadas. Con ?ver=1 se ve una temporada anterior; si no, siempre la activa.
+  const verAnterior = sp.get('ver') === '1';
+  const [temporadas, setTemporadas] = useState<Temporada[]>([]);
+  const [empezando, setEmpezando] = useState(false);
   const { perfil, estado } = useSesionV2();
   const [info, setInfo] = useState<Info | null>(null);
   const [tabla, setTabla] = useState<Fila[] | null>(null);
@@ -83,7 +96,25 @@ function LigaPrivada() {
     if (e) return setError(mensajeError(e));
     setInfo(data as Info);
     setTabla((cl as Fila[]) ?? []);
+    const { data: ts } = await supabase.rpc('lp_temporadas', { p_liga: id });
+    setTemporadas((ts as Temporada[]) ?? []);
   }, [id]);
+
+  // Al entrar por una temporada anterior (sin ?ver=1), a la última.
+  useEffect(() => {
+    if (verAnterior || temporadas.length < 2) return;
+    const ultima = temporadas.reduce((a, b) => (b.temporada > a.temporada ? b : a));
+    if (ultima.id !== id) router.replace(`/v2/liga-privada/${ultima.id}`);
+  }, [temporadas, verAnterior, id, router]);
+
+  async function empezarTemporada() {
+    setEmpezando(true);
+    setError(null);
+    const { data, error: e } = await supabase.rpc('lp_nueva_temporada', { p_liga: id });
+    setEmpezando(false);
+    if (e) return setError(mensajeError(e));
+    router.push(`/v2/liga-privada/${data as string}`);
+  }
 
   useEffect(() => {
     if (estado !== 'ok') return;
@@ -169,6 +200,8 @@ function LigaPrivada() {
         <>
           {/* Cabecera */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {/* 02/12 (Iñi): la temporada, bien arriba, con su desplegable. */}
+            {temporadas.length > 0 && <SelectorTemporada temporadas={temporadas} />}
             <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#F5C94A' }}>🔒 Liga privada · {ICONO[dep]} {DEPORTE[dep]}</span>
             <span style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 800, fontSize: 30, color: S.TEXT, lineHeight: 1.05 }}>{info.nombre}</span>
             <span style={{ fontSize: 12.5, color: S.MUTED_2 }}>
@@ -483,12 +516,25 @@ function LigaPrivada() {
                 </span>
               </Panel>
 
+              {/* 02/12 (Iñi): con la temporada terminada, empezar la siguiente (mismos miembros, de cero). */}
+              {info.estado === 'terminada' && (info.soy_creador || info.soy_admin) && temporadas.length > 0 && temporadas.every((t) => t.temporada <= (temporadas.find((x) => x.actual)?.temporada ?? 0)) && (
+                <Panel style={{ gap: 8, border: '1px solid rgba(245,201,74,0.45)' }}>
+                  <span style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 800, fontSize: 20, color: S.TEXT }}>¿Empezáis otra?</span>
+                  <span style={{ fontSize: 12.5, color: S.MUTED_2, lineHeight: 1.5 }}>
+                    Esta temporada queda guardada con su clasificación y sus jornadas. La nueva tiene los mismos miembros y la misma contraseña, y todos empezáis de cero.
+                  </span>
+                  <button type="button" disabled={empezando} onClick={() => void empezarTemporada()} style={{ ...S.primaryButton, background: 'linear-gradient(180deg,#FFE08A 0%,#E9B532 55%,#C9921E 100%)', color: '#1A1405', opacity: empezando ? 0.6 : 1 }}>
+                    {empezando ? 'Empezando…' : `Empezar la Temporada ${romanoDe((temporadas.find((x) => x.actual)?.temporada ?? 1) + 1)}`}
+                  </button>
+                </Panel>
+              )}
+
               {/* Terminar / salir */}
               {info.soy_miembro && info.estado === 'activa' &&
                 (confirmar ? (
                   <Panel style={{ gap: 10, border: '1px solid rgba(255,138,138,0.4)' }}>
                     <span style={{ fontSize: 13.5, color: S.TEXT, lineHeight: 1.5 }}>
-                      {confirmar === 'terminar' ? '¿Seguro que quieres terminar la liga? La clasificación se queda como está y no se juegan más jornadas.' : '¿Seguro que quieres salir de la liga?'}
+                      {confirmar === 'terminar' ? '¿Seguro que quieres terminar esta temporada? La clasificación se queda guardada como está y después podréis empezar la siguiente temporada.' : '¿Seguro que quieres salir de la liga?'}
                     </span>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button type="button" onClick={() => setConfirmar(null)} style={{ ...S.secondaryLinkButton, flex: 1, marginTop: 0 }}>
@@ -501,7 +547,7 @@ function LigaPrivada() {
                   </Panel>
                 ) : (
                   <button type="button" onClick={() => setConfirmar(info.soy_creador ? 'terminar' : 'salir')} style={{ background: 'none', border: 'none', color: '#FF8A8A', fontSize: 13, cursor: 'pointer', padding: 8 }}>
-                    {info.soy_creador ? 'Terminar la liga' : 'Salir de la liga'}
+                    {info.soy_creador ? 'Terminar la temporada' : 'Salir de la liga'}
                   </button>
                 ))}
 
@@ -523,7 +569,7 @@ function LigaPrivada() {
                   </Panel>
                 ) : (
                   <button type="button" onClick={() => setConfirmarEliminar(true)} style={{ background: 'none', border: 'none', color: '#FF8A8A', fontSize: 13, cursor: 'pointer', padding: 8 }}>
-                    🗑 Eliminar la liga
+                    🗑 {temporadas.length > 1 ? 'Eliminar esta temporada' : 'Eliminar la liga'}
                   </button>
                 ))}
               {info.estado === 'terminada' && (info.soy_creador || info.puedo_ver) && error && <p style={S.errorText}>{error}</p>}
