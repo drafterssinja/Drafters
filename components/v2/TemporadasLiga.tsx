@@ -28,10 +28,8 @@ export default function SelectorTemporada({ temporadas }: { temporadas: Temporad
 
   const actual = temporadas.find((t) => t.actual);
   if (!actual) return null;
-  const varias = temporadas.length > 1;
+  // 02/12 (Iñi): el desplegable sale siempre, aunque solo haya una temporada.
   const texto = `Temporada ${actual.romano}`;
-  if (!varias)
-    return <span style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 800, fontSize: 17, letterSpacing: '0.04em', color: '#F5C94A', textTransform: 'uppercase' }}>{texto}</span>;
 
   return (
     <div ref={caja} style={{ position: 'relative', alignSelf: 'flex-start' }}>
