@@ -512,7 +512,7 @@ function LigaPrivada() {
               <Panel style={{ gap: 6 }}>
                 <span style={S.sectionLabel}>Cómo se puntúa</span>
                 <span style={{ fontSize: 13, color: S.MUTED, lineHeight: 1.5 }}>
-                  En cada jornada juegan todos los de la liga y se ordena a todos por los puntos de su equipo: con {Math.max(n, 2)} miembros, el primero suma {Math.max(n, 2)}, el segundo {Math.max(n, 2) - 1}… y el último 1. Quien no hace equipo suma 0. Cada jornada cuenta también para tu nivel. La liga no se acaba sola: la termina @{info.creador}.
+                  En cada jornada juegan todos los de la liga y se ordena a todos por los puntos de su equipo: con {Math.max(n, 2)} miembros, el primero suma {Math.max(n, 2)}, el segundo {Math.max(n, 2) - 1}… y el último 1. Quien no hace equipo suma 0. Cada jornada cuenta también para tu nivel. Cada temporada la termina @{info.creador}, y después empieza la siguiente.
                 </span>
               </Panel>
 
@@ -529,27 +529,47 @@ function LigaPrivada() {
                 </Panel>
               )}
 
-              {/* Terminar / salir */}
-              {info.soy_miembro && info.estado === 'activa' &&
-                (confirmar ? (
-                  <Panel style={{ gap: 10, border: '1px solid rgba(255,138,138,0.4)' }}>
-                    <span style={{ fontSize: 13.5, color: S.TEXT, lineHeight: 1.5 }}>
-                      {confirmar === 'terminar' ? '¿Seguro que quieres terminar esta temporada? La clasificación se queda guardada como está y después podréis empezar la siguiente temporada.' : '¿Seguro que quieres salir de la liga?'}
-                    </span>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button type="button" onClick={() => setConfirmar(null)} style={{ ...S.secondaryLinkButton, flex: 1, marginTop: 0 }}>
-                        No
+              {/* 10/12 (Iñi): "Terminar la liga" daba a entender que se borraba la liga.
+                  Ahora el creador ve un recuadro claro de fin de temporada; los demás, "Salir de la liga". */}
+              {info.soy_miembro && info.estado === 'activa' && (() => {
+                const rom = temporadas.find((t) => t.actual)?.romano ?? 'I';
+                const sig = romanoDe((temporadas.find((t) => t.actual)?.temporada ?? 1) + 1);
+                if (confirmar)
+                  return (
+                    <Panel style={{ gap: 10, border: `1px solid ${confirmar === 'terminar' ? 'rgba(245,201,74,0.5)' : 'rgba(255,138,138,0.4)'}` }}>
+                      <span style={{ fontSize: 13.5, color: S.TEXT, lineHeight: 1.5 }}>
+                        {confirmar === 'terminar'
+                          ? `¿Terminar la Temporada ${rom}? Queda guardada tal cual (clasificación y jornadas) y después podréis empezar la Temporada ${sig} con los mismos miembros. No se borra nada.`
+                          : '¿Seguro que quieres salir de la liga?'}
+                      </span>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button type="button" onClick={() => setConfirmar(null)} style={{ ...S.secondaryLinkButton, flex: 1, marginTop: 0 }}>
+                          No
+                        </button>
+                        <button type="button" onClick={() => void terminarOSalir(confirmar)} style={{ ...S.secondaryLinkButton, flex: 1, marginTop: 0, borderColor: confirmar === 'terminar' ? '#F5C94A' : '#FF8A8A', color: confirmar === 'terminar' ? '#F5C94A' : '#FF8A8A' }}>
+                          {confirmar === 'terminar' ? `Sí, terminar la Temporada ${rom}` : 'Sí, salir'}
+                        </button>
+                      </div>
+                    </Panel>
+                  );
+                if (info.soy_creador)
+                  return (
+                    <Panel style={{ gap: 8, border: '1px solid rgba(245,201,74,0.35)' }}>
+                      <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#F5C94A' }}>Fin de temporada</span>
+                      <span style={{ fontSize: 12.5, color: S.MUTED_2, lineHeight: 1.5 }}>
+                        Cuando decidáis que la Temporada {rom} ha acabado, termínala aquí. Queda guardada con su clasificación y sus jornadas (siempre se puede ver desde «Temporada ▾», arriba) y podréis empezar la Temporada {sig} con los mismos miembros. La liga no se borra.
+                      </span>
+                      <button type="button" onClick={() => setConfirmar('terminar')} style={{ ...S.primaryButton, background: 'linear-gradient(180deg,#FFE08A 0%,#E9B532 55%,#C9921E 100%)', color: '#1A1405' }}>
+                        🏁 Terminar la Temporada {rom}
                       </button>
-                      <button type="button" onClick={() => void terminarOSalir(confirmar)} style={{ ...S.secondaryLinkButton, flex: 1, marginTop: 0, borderColor: '#FF8A8A', color: '#FF8A8A' }}>
-                        {confirmar === 'terminar' ? 'Sí, terminarla' : 'Sí, salir'}
-                      </button>
-                    </div>
-                  </Panel>
-                ) : (
-                  <button type="button" onClick={() => setConfirmar(info.soy_creador ? 'terminar' : 'salir')} style={{ background: 'none', border: 'none', color: '#FF8A8A', fontSize: 13, cursor: 'pointer', padding: 8 }}>
-                    {info.soy_creador ? 'Terminar la temporada' : 'Salir de la liga'}
+                    </Panel>
+                  );
+                return (
+                  <button type="button" onClick={() => setConfirmar('salir')} style={{ background: 'none', border: 'none', color: '#FF8A8A', fontSize: 13, cursor: 'pointer', padding: 8 }}>
+                    Salir de la liga
                   </button>
-                ))}
+                );
+              })()}
 
               {/* 05/11 (Iñi): eliminar la liga cuando ya está terminada. */}
               {info.estado === 'terminada' && (info.soy_creador || info.puedo_ver) &&
