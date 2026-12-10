@@ -316,6 +316,92 @@ async function procesarPlantilla(admin: Admin, t: Tarea) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// 27/11 (Iñi, "no salen porteros ni defensas del Racing"): COMPLETAR LAS
+// PLANTILLAS INCOMPLETAS. El primer repaso dejó "ignorados" a los jugadores de
+// API-Football que no casaban con nuestra lista (para no meter de golpe a
+// todos los de la cantera) y nunca se añadieron: al Racing solo le quedaron 6.
+// Aquí, para cada equipo con menos de `minimo` jugadores, se añaden TODOS los
+// de su plantilla de API-Football que falten (o se reactivan si estaban
+// quitados), con el valor mediano de su posición, y se quitan de "ignorados".
+// ----------------------------------------------------------------------------
+export async function completarPlantillas(admin: Admin, liga: string, minimo = 20): Promise<{ equipo: string; antes: number; anadidos: number; reactivados: number; error?: string }[]> {
+  const filas = await filasLiga(admin, liga);
+  const porEquipo = new Map<number, Fila[]>();
+  for (const f of filas) if (f.apif_equipo_id) porEquipo.set(f.apif_equipo_id, [...(porEquipo.get(f.apif_equipo_id) ?? []), f]);
+  const res: { equipo: string; antes: number; anadidos: number; reactivados: number; error?: string }[] = [];
+  const ahora = new Date().toISOString();
+  const temporada = temporadaApif(new Date());
+  for (const [equipoId, fs] of Array.from(porEquipo.entries())) {
+    const activos = fs.filter((f) => f.activo);
+    if (activos.length >= minimo) continue;
+    // Nombre nuestro del equipo: el más repetido entre sus jugadores.
+    const votos = new Map<string, number>();
+    for (const f of fs) if (f.equipo_real) votos.set(f.equipo_real, (votos.get(f.equipo_real) ?? 0) + 1);
+    const equipo = Array.from(votos.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!equipo) continue;
+    const r = { equipo, antes: activos.length, anadidos: 0, reactivados: 0 } as { equipo: string; antes: number; anadidos: number; reactivados: number; error?: string };
+    res.push(r);
+    try {
+      const json = await pedirApif(`/players/squads?team=${equipoId}`);
+      const plantilla = ((json?.response?.[0]?.players ?? []) as { id: number; name: string; position: string }[]).filter((p) => p && p.id);
+      const porApif = new Map(filas.filter((f) => f.apif_id).map((f) => [f.apif_id as number, f]));
+      const faltan: { id: number; name: string; position: string }[] = [];
+      for (const p of plantilla) {
+        const f = porApif.get(p.id);
+        if (f && f.activo) continue;
+        if (f && !f.activo) {
+          await admin.from('futbol_valor').update({ activo: true, equipo_real: equipo, apif_equipo_id: equipoId, ausente_desde: null, visto_en: ahora, actualizado_en: ahora }).eq('id', f.id);
+          await evento(admin, liga, 'alta', f.nombre, `Vuelve a la plantilla de ${equipo}.`);
+          r.reactivados++;
+          continue;
+        }
+        faltan.push(p);
+      }
+      // Nombres completos (de 5 en 5) y alta con el valor mediano de su posición.
+      const nombres = new Map<number, string>();
+      for (let i = 0; i < faltan.length; i += 5) {
+        await Promise.all(
+          faltan.slice(i, i + 5).map(async (p) => {
+            try {
+              const info = await pedirApif(`/players?id=${p.id}&season=${temporada}`);
+              const pl = info?.response?.[0]?.player;
+              nombres.set(p.id, pl ? nombreBonito(pl) : p.name);
+            } catch {
+              nombres.set(p.id, p.name);
+            }
+          })
+        );
+      }
+      const delEquipo = activos;
+      const filasNuevas = faltan.map((p) => {
+        const nombre = nombres.get(p.id) ?? p.name;
+        const posicion = POS_APIF[p.position] ?? null;
+        const valor =
+          (delEquipo.filter((x) => x.posicion === posicion).length >= 3 ? mediana(delEquipo.filter((x) => x.posicion === posicion).map((x) => Number(x.valor))) : null) ??
+          mediana(filas.filter((x) => x.posicion === posicion && x.activo).map((x) => Number(x.valor)));
+        return { liga, clave: claveJugadorFutbol(nombre, equipo), nombre, equipo_real: equipo, posicion, valor_base: valor, valor, fecha_base: hoy(), apif_id: p.id, apif_equipo_id: equipoId, activo: true, nuevo: true, visto_en: ahora, actualizado_en: ahora };
+      });
+      if (filasNuevas.length > 0) {
+        const { error } = await admin.from('futbol_valor').upsert(filasNuevas, { onConflict: 'liga,clave' });
+        if (error) throw new Error(error.message);
+        r.anadidos = filasNuevas.length;
+        await evento(admin, liga, 'aviso', null, `Plantilla de ${equipo} completada con API-Football: ${filasNuevas.length} jugadores añadidos con valor estimado (revísalos en «Solo nuevos»).`);
+      }
+      // Que el repaso nocturno ya no los vuelva a ignorar.
+      const claveIgnorados = `ignorados:${liga}:${equipoId}`;
+      const prev = await leerEstado(admin, claveIgnorados);
+      if (prev) {
+        const quitar = new Set(plantilla.map((p) => p.id));
+        await guardarEstado(admin, claveIgnorados, { ids: ((prev.ids as number[]) ?? []).filter((x) => !quitar.has(Number(x))) });
+      }
+    } catch (e) {
+      r.error = (e as Error).message;
+    }
+  }
+  return res;
+}
+
 /** Al terminar el repaso de plantillas: fuera los que llevan 2 noches sin aparecer en su equipo. */
 async function cerrarPlantillas(admin: Admin, lote: string, inicio: string) {
   const { data } = await admin.from('futbol_valor_cola').select('liga,apif_equipo_id,apif_equipo,error').eq('lote', lote);
